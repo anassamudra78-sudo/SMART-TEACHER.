@@ -22,16 +22,33 @@
     let gtwSedangKirimCloud = false;
 
     function gtwGetWorkspace() {
+        const sekolahDb = (typeof AppState !== 'undefined' && AppState.db && AppState.db.sekolah) ? AppState.db.sekolah : {};
         if (typeof getActiveWorkspace === 'function') {
             const ws = getActiveWorkspace();
-            if (ws && ws.npsn) {
+            if (ws) {
                 return {
-                    npsn: String(ws.npsn).trim(),
-                    nama: String(ws.nama || 'UNIVERSAL STATION').trim()
+                    npsn: String(ws.npsn || sekolahDb.npsn || '').trim(),
+                    nama: String(ws.nama || sekolahDb.nama || 'UNIVERSAL STATION').trim()
                 };
             }
         }
-        return { npsn: '', nama: 'UNIVERSAL STATION' };
+        try {
+            const listWs = JSON.parse(localStorage.getItem('st_workspaces') || '[]');
+            const activeId = localStorage.getItem('st_active_workspace');
+            const found = listWs.find(w => String(w.id) === String(activeId)) || listWs[0];
+            if (found) {
+                return {
+                    npsn: String(found.npsn || sekolahDb.npsn || '').trim(),
+                    nama: String(found.nama || sekolahDb.nama || 'UNIVERSAL STATION').trim()
+                };
+            }
+        } catch (e) {}
+
+        const labelEl = document.getElementById('label-ruang-kerja');
+        return {
+            npsn: String(sekolahDb.npsn || '').trim(),
+            nama: String((labelEl && labelEl.textContent) || sekolahDb.nama || 'UNIVERSAL STATION').trim()
+        };
     }
 
     function gtwInjectStyle() {
@@ -228,8 +245,8 @@
                     status: 'H'
                 });
             }
-            if (typeof saveData === 'function') saveData();
-            else if (typeof simpanData === 'function') simpanData();
+            if (typeof saveDatabase === 'function') saveDatabase(true);
+            else if (typeof saveData === 'function') saveData();
         } catch (e) {
             console.log('Sinkron lokal absensi:', e);
         }
@@ -899,10 +916,61 @@
         const modal = document.getElementById('gtw-modal-list-wajah');
         if (modal) modal.remove();
 
-        // Segarkan tampilan tabel absensi jika sedang terbuka di Smart Teacher
         const selectKelasAbsen = document.getElementById('abs-kelas');
         if (selectKelasAbsen && selectKelasAbsen.value && typeof loadAbsensi === 'function') {
             loadAbsensi();
         }
     };
+
+    // ==========================================
+    // ARAHKAN TOMBOL "BUKA GATEWAY" DI DASHBOARD KE LAYAR TERPADU
+    // ==========================================
+    function gtwHubungkanTombolDashboard() {
+        const mainContent = document.getElementById('main-content');
+        if (!mainContent) return;
+
+        const tombolDashboard = Array.from(mainContent.querySelectorAll('button, a')).filter(btn =>
+            !btn.dataset.gtwIntegrated &&
+            (/buka gateway/i.test(btn.textContent || '') ||
+             /Gateway-Station|gtw\.html/i.test(btn.getAttribute('onclick') || btn.getAttribute('href') || ''))
+        );
+
+        tombolDashboard.forEach(el => {
+            el.dataset.gtwIntegrated = '1';
+            el.removeAttribute('href');
+            el.removeAttribute('target');
+            el.removeAttribute('onclick');
+
+            const ikonLuar = el.querySelector('.fa-up-right-from-square, .fa-arrow-up-right-from-square, .fa-external-link, .fa-external-link-alt');
+            if (ikonLuar) {
+                ikonLuar.className = 'fa-solid fa-door-open ml-1.5';
+            }
+
+            el.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                window.bukaSmartGateway();
+            });
+        });
+    }
+
+    document.addEventListener('click', function (e) {
+        const targetBtn = e.target.closest('button, a');
+        if (!targetBtn) return;
+        const teks = (targetBtn.textContent || '').trim();
+        const aksi = (targetBtn.getAttribute('onclick') || '') + ' ' + (targetBtn.getAttribute('href') || '');
+        if (/^buka gateway$/i.test(teks) || /Gateway-Station|gtw\.html/i.test(aksi)) {
+            e.preventDefault();
+            e.stopPropagation();
+            window.bukaSmartGateway();
+        }
+    }, true);
+
+    document.addEventListener('DOMContentLoaded', () => {
+        gtwHubungkanTombolDashboard();
+        const mainContent = document.getElementById('main-content');
+        if (mainContent) {
+            new MutationObserver(gtwHubungkanTombolDashboard).observe(mainContent, { childList: true, subtree: true });
+        }
+    });
 })();
