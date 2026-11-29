@@ -1070,6 +1070,12 @@ function loadAbsensi() {
                         <button onclick="tarikDataGateway('${kelasId}')" id="btn-tarik-gateway" class="justify-center bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold py-2.5 px-2.5 sm:px-4 rounded-xl text-[11px] sm:text-xs shadow-md shadow-cyan-500/30 transition-all flex items-center">
                             <i class="fa-solid fa-satellite-dish mr-1.5 sm:mr-2 animate-pulse"></i> Tarik Data Gateway
                         </button>
+                        <button onclick="exportRekapAbsensiExcel('${kelasId}')" class="justify-center bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-2.5 sm:px-3.5 rounded-xl text-[11px] sm:text-xs shadow-sm transition-all flex items-center">
+                            <i class="fa-solid fa-file-excel mr-1.5"></i> Export Excel
+                        </button>
+                        <button onclick="cetakRekapAbsensi('${kelasId}')" class="justify-center bg-slate-700 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white border border-slate-600 font-bold py-2.5 px-2.5 sm:px-3.5 rounded-xl text-[11px] sm:text-xs shadow-sm transition-all flex items-center">
+                            <i class="fa-solid fa-print mr-1.5"></i> Cetak / PDF
+                        </button>
                     </div>
                 </div>
                 <div id="absensi-table-scroll" class="overflow-x-auto custom-scrollbar pb-3">
@@ -1647,4 +1653,260 @@ function resetAbsenHadirBulanIni(kelasId) {
 
     loadAbsensi();
     showAlert("Berhasil Direset", `Sebanyak ${jumlahH} tanda Hadir (H) pada bulan ${bulanTerpilih} untuk kelas ${namaKelas} telah dibersihkan.`, "success");
+}
+
+// ==========================================
+// EXPORT EXCEL & CETAK REKAP ABSENSI (31 HARI)
+// ==========================================
+function siapkanDataRekapAbsensi(kelasId) {
+    const activeWs = (typeof getActiveWorkspace === 'function') ? getActiveWorkspace() : { nama: 'SMART TEACHER', npsn: '' };
+    const kelasObj = (AppState.db.kelas || []).find(k => String(k.id) === String(kelasId));
+    const siswaKelas = (AppState.db.siswa || []).filter(s => String(s.kelasId) === String(kelasId));
+
+    const now = new Date();
+    const defaultBulan = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const elemenBulan = document.getElementById('abs-bulan');
+    const bulanVal = (elemenBulan && elemenBulan.value) ? elemenBulan.value : defaultBulan;
+
+    const [tahunStr, bulanStr] = bulanVal.split('-');
+    const namaBulanList = [
+        'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+        'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    const labelBulan = `${namaBulanList[parseInt(bulanStr, 10) - 1] || bulanStr} ${tahunStr}`;
+    const tglCetak = `${now.getDate()} ${namaBulanList[now.getMonth()]} ${now.getFullYear()}`;
+
+    const barisSiswa = siswaKelas.map((siswa, idx) => {
+        const harian = [];
+        let totH = 0, totS = 0, totI = 0, totA = 0;
+
+        for (let d = 1; d <= 31; d++) {
+            const tglKey = `${bulanVal}-${String(d).padStart(2, '0')}`;
+            const rec = (AppState.db.absensi || []).find(
+                a => a.siswaId === siswa.id && a.tanggal === tglKey && String(a.kelasId) === String(kelasId)
+            );
+            const st = rec ? rec.status : '';
+            if (st === 'H') totH++;
+            else if (st === 'S') totS++;
+            else if (st === 'I') totI++;
+            else if (st === 'A') totA++;
+            harian.push(st);
+        }
+
+        const totalAktif = totH + totS + totI + totA;
+        const persen = totalAktif > 0 ? Math.round((totH / totalAktif) * 100) + '%' : '0%';
+
+        return {
+            no: idx + 1,
+            nis: siswa.nis || '-',
+            nama: siswa.nama || '-',
+            harian,
+            totH,
+            totS,
+            totI,
+            totA,
+            persen
+        };
+    });
+
+    return {
+        sekolah: activeWs.nama || 'SMART TEACHER',
+        npsn: activeWs.npsn || '',
+        kelas: kelasObj ? kelasObj.kode : '-',
+        bulanVal,
+        labelBulan,
+        tglCetak,
+        barisSiswa
+    };
+}
+
+function bangunHtmlDokumenAbsensi(data, modeExcel = false) {
+    const thTanggal = Array.from({ length: 31 }, (_, i) =>
+        `<th style="border:1px solid #334155;padding:3px 2px;text-align:center;font-size:9px;width:19px;background:#e0e7ff;color:#1e1b4b;">${i + 1}</th>`
+    ).join('');
+
+    const warnaStatus = (st) => {
+        if (st === 'H') return 'background:#dcfce7;color:#166534;font-weight:bold;';
+        if (st === 'S') return 'background:#fef3c7;color:#92400e;font-weight:bold;';
+        if (st === 'I') return 'background:#dbeafe;color:#1e40af;font-weight:bold;';
+        if (st === 'A') return 'background:#ffe4e6;color:#9f1239;font-weight:bold;';
+        return 'color:#94a3b8;';
+    };
+
+    const trSiswa = data.barisSiswa.map(row => {
+        const tdHarian = row.harian.map(st =>
+            `<td style="border:1px solid #cbd5e1;padding:3px 1px;text-align:center;font-size:9px;${warnaStatus(st)}">${st || '-'}</td>`
+        ).join('');
+
+        return `
+            <tr>
+                <td style="border:1px solid #cbd5e1;padding:4px;text-align:center;font-size:10px;">${row.no}</td>
+                <td style="border:1px solid #cbd5e1;padding:4px;text-align:center;font-size:10px;mso-number-format:'\\@';">${escapeHTML(String(row.nis))}</td>
+                <td style="border:1px solid #cbd5e1;padding:4px 6px;font-size:10px;font-weight:600;white-space:nowrap;">${escapeHTML(row.nama)}</td>
+                ${tdHarian}
+                <td style="border:1px solid #cbd5e1;padding:4px;text-align:center;font-size:10px;font-weight:bold;background:#ecfdf5;color:#065f46;">${row.totH}</td>
+                <td style="border:1px solid #cbd5e1;padding:4px;text-align:center;font-size:10px;font-weight:bold;background:#fffbeb;color:#92400e;">${row.totS}</td>
+                <td style="border:1px solid #cbd5e1;padding:4px;text-align:center;font-size:10px;font-weight:bold;background:#eff6ff;color:#1e40af;">${row.totI}</td>
+                <td style="border:1px solid #cbd5e1;padding:4px;text-align:center;font-size:10px;font-weight:bold;background:#fff1f2;color:#9f1239;">${row.totA}</td>
+                <td style="border:1px solid #cbd5e1;padding:4px;text-align:center;font-size:10px;font-weight:bold;">${row.persen}</td>
+            </tr>
+        `;
+    }).join('');
+
+    const totalKolom = 3 + 31 + 5;
+    return `
+        <div style="font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
+            <table style="width:100%;border-collapse:collapse;margin-bottom:10px;">
+                <tr>
+                    <td colspan="${totalKolom}" style="text-align:center;font-size:15px;font-weight:bold;padding-bottom:2px;">
+                        REKAPITULASI KEHADIRAN SISWA
+                    </td>
+                </tr>
+                <tr>
+                    <td colspan="${totalKolom}" style="text-align:center;font-size:13px;font-weight:bold;color:#1e293b;padding-bottom:8px;">
+                        ${escapeHTML(data.sekolah)}${data.npsn ? ' (NPSN: ' + escapeHTML(data.npsn) + ')' : ''}
+                    </td>
+                </tr>
+                <tr>
+                    <td colspan="${totalKolom}" style="font-size:11px;padding-bottom:6px;">
+                        <b>Kelas:</b> ${escapeHTML(data.kelas)} &nbsp;&nbsp;|&nbsp;&nbsp;
+                        <b>Bulan:</b> ${escapeHTML(data.labelBulan)} &nbsp;&nbsp;|&nbsp;&nbsp;
+                        <b>Jumlah Siswa:</b> ${data.barisSiswa.length} Orang
+                    </td>
+                </tr>
+            </table>
+
+            <table style="width:100%;border-collapse:collapse;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="border:1px solid #334155;padding:4px;text-align:center;font-size:10px;background:#e0e7ff;color:#1e1b4b;width:28px;">No</th>
+                        <th rowspan="2" style="border:1px solid #334155;padding:4px;text-align:center;font-size:10px;background:#e0e7ff;color:#1e1b4b;width:65px;">NIS</th>
+                        <th rowspan="2" style="border:1px solid #334155;padding:4px 6px;text-align:left;font-size:10px;background:#e0e7ff;color:#1e1b4b;min-width:150px;">Nama Lengkap Siswa</th>
+                        <th colspan="31" style="border:1px solid #334155;padding:4px;text-align:center;font-size:10px;background:#e0e7ff;color:#1e1b4b;">Tanggal</th>
+                        <th colspan="4" style="border:1px solid #334155;padding:4px;text-align:center;font-size:10px;background:#e0e7ff;color:#1e1b4b;">Total</th>
+                        <th rowspan="2" style="border:1px solid #334155;padding:4px;text-align:center;font-size:10px;background:#e0e7ff;color:#1e1b4b;width:42px;">% Hadir</th>
+                    </tr>
+                    <tr>
+                        ${thTanggal}
+                        <th style="border:1px solid #334155;padding:3px;text-align:center;font-size:9px;background:#dcfce7;color:#166534;width:24px;">H</th>
+                        <th style="border:1px solid #334155;padding:3px;text-align:center;font-size:9px;background:#fef3c7;color:#92400e;width:24px;">S</th>
+                        <th style="border:1px solid #334155;padding:3px;text-align:center;font-size:9px;background:#dbeafe;color:#1e40af;width:24px;">I</th>
+                        <th style="border:1px solid #334155;padding:3px;text-align:center;font-size:9px;background:#ffe4e6;color:#9f1239;width:24px;">A</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${trSiswa}
+                </tbody>
+            </table>
+
+            <table style="width:100%;border-collapse:collapse;margin-top:16px;">
+                <tr>
+                    <td colspan="${totalKolom - 8}" style="font-size:10px;vertical-align:top;padding-top:6px;">
+                        <b>Keterangan:</b> &nbsp; <b>H</b> = Hadir &nbsp;|&nbsp; <b>S</b> = Sakit &nbsp;|&nbsp; <b>I</b> = Izin &nbsp;|&nbsp; <b>A</b> = Alpa
+                    </td>
+                    <td colspan="8" style="text-align:center;font-size:11px;padding-top:6px;">
+                        Dicetak pada: ${escapeHTML(data.tglCetak)}<br>
+                        Wali Kelas / Guru Pengampu,<br><br><br><br>
+                        <u><b>( ........................................ )</b></u>
+                    </td>
+                </tr>
+            </table>
+        </div>
+    `;
+}
+
+function exportRekapAbsensiExcel(kelasId) {
+    const data = siapkanDataRekapAbsensi(kelasId);
+    if (!data.barisSiswa || data.barisSiswa.length === 0) {
+        return showAlert("Data Kosong", "Tidak ada data siswa untuk diekspor pada kelas ini.", "warning");
+    }
+
+    const kontenHtml = `
+        <html xmlns:o="urn:schemas-microsoft-com:office:office"
+              xmlns:x="urn:schemas-microsoft-com:office:excel"
+              xmlns="http://www.w3.org/TR/REC-html40">
+        <head>
+            <meta charset="UTF-8">
+            <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>
+            <x:Name>Rekap Absensi</x:Name>
+            <x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions>
+            </x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+        </head>
+        <body>${bangunHtmlDokumenAbsensi(data, true)}</body>
+        </html>
+    `;
+
+    const blob = new Blob(['\ufeff', kontenHtml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const namaFileAman = `Rekap_Absensi_${data.kelas}_${data.bulanVal}`.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+    link.href = url;
+    link.download = `${namaFileAman}.xls`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    if (typeof showAlert === 'function') {
+        showAlert("Export Berhasil", `File ${namaFileAman}.xls berhasil diunduh.`, "success");
+    }
+}
+
+function cetakRekapAbsensi(kelasId) {
+    const data = siapkanDataRekapAbsensi(kelasId);
+    if (!data.barisSiswa || data.barisSiswa.length === 0) {
+        return showAlert("Data Kosong", "Tidak ada data siswa untuk dicetak pada kelas ini.", "warning");
+    }
+
+    // Hapus sisa elemen cetak lama jika ada
+    const lamaWrapper = document.getElementById('smart-print-wrapper');
+    const lamaStyle = document.getElementById('smart-print-style');
+    if (lamaWrapper) lamaWrapper.remove();
+    if (lamaStyle) lamaStyle.remove();
+
+    const styleEl = document.createElement('style');
+    styleEl.id = 'smart-print-style';
+    styleEl.textContent = `
+        #smart-print-wrapper { display: none; }
+        @media print {
+            @page { size: A4 landscape; margin: 8mm; }
+            html, body {
+                background: #ffffff !important;
+                color: #0f172a !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                height: auto !important;
+                overflow: visible !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            body > *:not(#smart-print-wrapper) { display: none !important; }
+            #smart-print-wrapper {
+                display: block !important;
+                width: 100% !important;
+                background: #ffffff !important;
+            }
+        }
+    `;
+
+    const wrapperEl = document.createElement('div');
+    wrapperEl.id = 'smart-print-wrapper';
+    wrapperEl.innerHTML = bangunHtmlDokumenAbsensi(data, false);
+
+    document.head.appendChild(styleEl);
+    document.body.appendChild(wrapperEl);
+
+    const bersihkanPrint = () => {
+        const w = document.getElementById('smart-print-wrapper');
+        const s = document.getElementById('smart-print-style');
+        if (w) w.remove();
+        if (s) s.remove();
+        window.removeEventListener('afterprint', bersihkanPrint);
+    };
+    window.addEventListener('afterprint', bersihkanPrint);
+
+    setTimeout(() => {
+        window.print();
+    }, 150);
 }
