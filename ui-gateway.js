@@ -1,5 +1,5 @@
 // ============================================================================
-// MODUL TERPADU: SMART GATEWAY UNIVERSAL STATION (FINAL MERGED)
+// MODUL TERPADU: SMART GATEWAY UNIVERSAL STATION (FINAL MERGED + BACK GESTURE)
 // ============================================================================
 (function () {
     const URL_GATEWAY_PUSAT = "https://script.google.com/macros/s/AKfycbzcHLMR_oS83RcSUucJ5PWEkD7MxIAkNf_vQ-tDOHaUeJ-AelGf0KmPZTCW9EGyEHxJ/exec";
@@ -69,7 +69,6 @@
                 90% { opacity: 1; }
                 100% { top: 100%; opacity: 0; }
             }
-            /* Kunci ukuran videoFeed agar html5-qrcode tidak menggeser layar naik-turun */
             #gtw-videoFeed,
             #gtw-videoFeed > div {
                 position: absolute !important;
@@ -518,13 +517,16 @@
                 if (labeledDescriptors.length > 0) {
                     gtwFaceMatcher = new faceapi.FaceMatcher(labeledDescriptors, 0.40);
                     if (infoWajah) infoWajah.innerHTML = `${labeledDescriptors.length} Wajah Terdaftar`;
-                } else if (infoWajah) {
-                    infoWajah.innerHTML = `0 Wajah Terdaftar`;
+                } else {
+                    gtwFaceMatcher = null;
+                    if (infoWajah) infoWajah.innerHTML = `0 Wajah Terdaftar`;
                 }
-            } else if (infoWajah) {
-                infoWajah.innerHTML = `0 Wajah Terdaftar`;
+            } else {
+                gtwFaceMatcher = null;
+                if (infoWajah) infoWajah.innerHTML = `0 Wajah Terdaftar`;
             }
         } catch (error) {
+            gtwFaceMatcher = null;
             if (infoWajah) infoWajah.innerHTML = `0 Wajah Terdaftar`;
         }
     }
@@ -592,7 +594,7 @@
     };
 
     // ==========================================
-    // MESIN AI & QR UTAMA (TRANSISI HALUS TANPA KEDIP)
+    // MESIN AI & QR UTAMA (TRANSISI HALUS + STATUS AI AKURAT)
     // ==========================================
     window.gtwMulaiSistem = async function () {
         gtwPancingSuaraSenyap();
@@ -628,9 +630,10 @@
                     faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
                     faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
                 ]);
-                aiStatus.innerHTML = `<span class="text-emerald-400"><i class="fa-solid fa-brain"></i> AI Aktif & Siap</span>`;
-                await gtwMuatDaftarWajah();
             }
+
+            aiStatus.innerHTML = `<span class="text-emerald-400"><i class="fa-solid fa-brain"></i> AI Aktif & Siap</span>`;
+            await gtwMuatDaftarWajah();
 
             gtwHtml5QrCodeInstance = new Html5Qrcode("gtw-videoFeed");
             await gtwHtml5QrCodeInstance.start(
@@ -804,7 +807,7 @@
     };
 
     // ==========================================
-    // BUKA & TUTUP LAYAR SMART GATEWAY (TANPA FULLSCREEN BUTTON)
+    // BUKA & TUTUP OTOMATIS VIA GESTUR / TOMBOL KEMBALI
     // ==========================================
     window.bukaSmartGateway = function () {
         const ws = gtwGetWorkspace();
@@ -824,6 +827,11 @@
         const lama = document.getElementById('smart-gateway-overlay');
         if (lama) lama.remove();
 
+        // Daftarkan state riwayat agar swipe samping / tombol Kembali HP menutup Gateway dengan mulus
+        if (!(history.state && history.state.smartGatewayOpen)) {
+            history.pushState({ smartGatewayOpen: true }, '', window.location.href);
+        }
+
         const namaRuang = ws.nama.replace(/_/g, ' ');
         const htmlGateway = `
         <div id="smart-gateway-overlay" class="fixed inset-0 z-[9999] bg-slate-900 text-white min-h-screen flex flex-col overflow-y-auto lg:overflow-hidden">
@@ -840,10 +848,6 @@
                             <p id="gtw-teks-mode-judul" class="text-emerald-400 font-semibold text-[10px] lg:text-sm tracking-wider uppercase truncate mt-0.5">UNIVERSAL STATION (MODE ABSENSI)</p>
                         </div>
                     </div>
-
-                    <button onclick="tutupSmartGateway()" title="Kembali ke Smart Teacher" class="lg:hidden bg-rose-500/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 px-3 h-10 rounded-xl flex items-center justify-center gap-1.5 font-bold text-xs transition-all shadow-sm shrink-0">
-                        <i class="fa-solid fa-arrow-left"></i> Keluar
-                    </button>
                 </div>
 
                 <div class="flex bg-slate-900 p-1 rounded-xl border border-slate-700/50 shadow-inner w-full lg:w-auto">
@@ -862,9 +866,6 @@
                             <i class="fa-solid fa-brain"></i> Menunggu Modul...
                         </p>
                     </div>
-                    <button onclick="tutupSmartGateway()" title="Kembali ke Smart Teacher" class="bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 px-4 h-11 rounded-xl flex items-center justify-center gap-2 font-bold text-xs tracking-wide transition-all shadow-sm">
-                        <i class="fa-solid fa-arrow-left"></i> Keluar
-                    </button>
                 </div>
             </header>
 
@@ -931,7 +932,7 @@
         if (gtwAntreanKirimCloud.length > 0) gtwProsesAntreanCloud();
     };
 
-    window.tutupSmartGateway = async function () {
+    window.tutupSmartGateway = async function (dariPopstate = false) {
         if (gtwFaceInterval) {
             clearInterval(gtwFaceInterval);
             gtwFaceInterval = null;
@@ -945,11 +946,21 @@
         const modal = document.getElementById('gtw-modal-list-wajah');
         if (modal) modal.remove();
 
+        if (!dariPopstate && history.state && history.state.smartGatewayOpen) {
+            history.back();
+        }
+
         const selectKelasAbsen = document.getElementById('abs-kelas');
         if (selectKelasAbsen && selectKelasAbsen.value && typeof loadAbsensi === 'function') {
             loadAbsensi();
         }
     };
+
+    window.addEventListener('popstate', function () {
+        if (document.getElementById('smart-gateway-overlay')) {
+            window.tutupSmartGateway(true);
+        }
+    });
 
     // ==========================================
     // ARAHKAN TOMBOL "BUKA GATEWAY" DI DASHBOARD KE LAYAR TERPADU
