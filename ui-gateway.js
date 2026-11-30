@@ -593,8 +593,8 @@
         }
     };
 
-    // ==========================================
-    // MESIN AI & QR UTAMA (TRANSISI HALUS + STATUS AI AKURAT)
+   // ==========================================
+    // MESIN AI & QR UTAMA (STATUS AI HIJAU SETELAH KAMERA MENYALA)
     // ==========================================
     window.gtwMulaiSistem = async function () {
         gtwPancingSuaraSenyap();
@@ -617,13 +617,13 @@
 
         try {
             if (!modulSudahSiap) {
-                aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Memuat Modul...`;
+                if (aiStatus) aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Memuat Modul...`;
                 await Promise.all([
                     gtwMuatLibrary('https://unpkg.com/html5-qrcode', () => typeof Html5Qrcode !== 'undefined'),
                     gtwMuatLibrary('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.min.js', () => typeof faceapi !== 'undefined')
                 ]);
 
-                aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Memuat Model Wajah...`;
+                if (aiStatus) aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Memuat Model Wajah...`;
                 const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
                 await Promise.all([
                     faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
@@ -632,7 +632,7 @@
                 ]);
             }
 
-            aiStatus.innerHTML = `<span class="text-emerald-400"><i class="fa-solid fa-brain"></i> AI Aktif & Siap</span>`;
+            if (aiStatus) aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Menyalakan Kamera...`;
             await gtwMuatDaftarWajah();
 
             gtwHtml5QrCodeInstance = new Html5Qrcode("gtw-videoFeed");
@@ -681,6 +681,10 @@
                     if (videoSudahSiap) return;
                     videoSudahSiap = true;
 
+                    // Baru berubah hijau saat gambar kamera benar-benar menyala di layar
+                    if (aiStatus) {
+                        aiStatus.innerHTML = `<span class="text-emerald-400"><i class="fa-solid fa-brain"></i> AI Aktif & Siap</span>`;
+                    }
                     if (videoFeedEl) videoFeedEl.classList.add('gtw-ready');
                     cameraLoading.style.display = 'none';
                     scanLine.classList.remove('hidden');
@@ -772,6 +776,9 @@
                 }
             }
         } catch (err) {
+            if (aiStatus) {
+                aiStatus.innerHTML = `<span class="text-rose-400"><i class="fa-solid fa-triangle-exclamation"></i> Kamera Gagal</span>`;
+            }
             btnStart.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-2"></i> COBA LAGI`;
             btnStart.disabled = false;
             btnStart.classList.replace('bg-emerald-500', 'bg-rose-500');
@@ -785,11 +792,13 @@
         const cameraLoading = document.getElementById('gtw-camera-loading');
         const btnStart = document.getElementById('gtw-btn-start');
         const scanLine = document.getElementById('gtw-scan-line-anim');
+        const aiStatus = document.getElementById('gtw-ai-status');
 
         try {
             if (gtwFaceInterval) clearInterval(gtwFaceInterval);
             if (videoFeedEl) videoFeedEl.classList.remove('gtw-ready');
             if (scanLine) scanLine.classList.add('hidden');
+            if (aiStatus) aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Memutar Kamera...`;
 
             if (cameraLoading && btnStart) {
                 btnStart.innerHTML = `<i class="fa-solid fa-camera-rotate fa-spin mr-2"></i> Memutar Kamera...`;
@@ -805,7 +814,6 @@
             alert("Gagal mengganti kamera: " + e);
         }
     };
-
     // ==========================================
     // BUKA & TUTUP OTOMATIS VIA GESTUR / TOMBOL KEMBALI
     // ==========================================
