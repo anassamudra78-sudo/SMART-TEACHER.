@@ -1,5 +1,5 @@
 // ============================================================================
-// MODUL TERPADU: SMART GATEWAY UNIVERSAL STATION (FINAL MERGED + BACK GESTURE)
+// MODUL TERPADU: SMART GATEWAY UNIVERSAL STATION (FULL MERGED)
 // ============================================================================
 (function () {
     const URL_GATEWAY_PUSAT = "https://script.google.com/macros/s/AKfycbzcHLMR_oS83RcSUucJ5PWEkD7MxIAkNf_vQ-tDOHaUeJ-AelGf0KmPZTCW9EGyEHxJ/exec";
@@ -13,6 +13,8 @@
     let gtwActiveFacingMode = "user";
     let gtwHtml5QrCodeInstance = null;
     let gtwFaceInterval = null;
+    let gtwVideoCheckInterval = null;
+    let gtwIsSwitchingCam = false;
     let gtwLastScanned = null;
     let gtwFaceScanned = false;
     let gtwAudioCtx = null;
@@ -20,6 +22,16 @@
 
     let gtwAntreanKirimCloud = JSON.parse(localStorage.getItem('gateway_pending_queue') || '[]');
     let gtwSedangKirimCloud = false;
+
+    function gtwEscapeHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
 
     function gtwGetWorkspace() {
         const sekolahDb = (typeof AppState !== 'undefined' && AppState.db && AppState.db.sekolah) ? AppState.db.sekolah : {};
@@ -33,8 +45,8 @@
             }
         }
         try {
-            const listWs = JSON.parse(localStorage.getItem('st_workspaces') || '[]');
-            const activeId = localStorage.getItem('st_active_workspace');
+            const listWs = JSON.parse(localStorage.getItem('ST_WORKSPACES') || '[]');
+            const activeId = localStorage.getItem('ST_ACTIVE_WS_ID');
             const found = listWs.find(w => String(w.id) === String(activeId)) || listWs[0];
             if (found) {
                 return {
@@ -314,7 +326,7 @@
                     }
                     if (teksEl) {
                         teksEl.className = "text-emerald-400 text-[11px] font-bold";
-                        teksEl.innerHTML = `NIS: ${item.nis} &nbsp;|&nbsp; KELAS: ${item.kelas} &nbsp;•&nbsp; TERSIMPAN`;
+                        teksEl.innerHTML = `NIS: ${gtwEscapeHtml(item.nis)} &nbsp;|&nbsp; KELAS: ${gtwEscapeHtml(item.kelas)} &nbsp;•&nbsp; TERSIMPAN`;
                     }
                     if (waktuEl) waktuEl.className = "text-emerald-400 font-black text-lg";
                 }
@@ -357,12 +369,12 @@
         logItem.innerHTML = `
             <div id="icon_${logId}" class="w-12 h-12 rounded-full bg-amber-500 flex items-center justify-center text-white font-bold shadow-lg shadow-amber-500/30"><i class="fa-solid fa-spinner fa-spin text-xl"></i></div>
             <div class="flex-1 min-w-0">
-                <h3 class="font-black text-white text-md uppercase tracking-wide truncate">${nama}</h3>
+                <h3 class="font-black text-white text-md uppercase tracking-wide truncate">${gtwEscapeHtml(nama)}</h3>
                 <p id="teks_${logId}" class="text-amber-400 text-[11px] font-bold animate-pulse">MENGIRIM KE CLOUD...</p>
             </div>
             <div class="text-right shrink-0">
                 <p id="waktu_${logId}" class="text-amber-400 font-black text-lg">${waktu}</p>
-                <p class="text-slate-400 text-[9px] uppercase font-bold tracking-wider">via ${metode}</p>
+                <p class="text-slate-400 text-[9px] uppercase font-bold tracking-wider">via ${gtwEscapeHtml(metode)}</p>
             </div>
         `;
         logContainer.insertBefore(logItem, logContainer.firstChild);
@@ -398,7 +410,7 @@
             </div>
             <div class="text-left flex-1 min-w-[200px]">
                 <h3 class="font-black text-[11px] tracking-widest text-rose-400 uppercase">Telah Hadir Hari Ini</h3>
-                <p class="text-base font-bold text-white truncate">${nama}</p>
+                <p class="text-base font-bold text-white truncate">${gtwEscapeHtml(nama)}</p>
             </div>
         `;
         document.body.appendChild(toast);
@@ -561,8 +573,8 @@
                 return `
                     <div class="flex justify-between items-center bg-slate-800 p-4 rounded-2xl border border-slate-700 mb-3 hover:border-blue-500/50 transition-colors">
                         <div>
-                            <p class="text-white font-black text-sm uppercase">${namaUser}</p>
-                            <p class="text-emerald-400 text-xs font-bold mt-0.5">NIS: ${nisUser} &nbsp;|&nbsp; Kelas: ${kelasUser}</p>
+                            <p class="text-white font-black text-sm uppercase">${gtwEscapeHtml(namaUser)}</p>
+                            <p class="text-emerald-400 text-xs font-bold mt-0.5">NIS: ${gtwEscapeHtml(nisUser)} &nbsp;|&nbsp; Kelas: ${gtwEscapeHtml(kelasUser)}</p>
                         </div>
                         <button onclick="gtwHapusWajahSatu('${String(w.id).replace(/'/g, "\\'")}', this)" class="bg-rose-500/10 text-rose-400 hover:bg-rose-500 hover:text-white p-3 rounded-xl transition-all">
                             <i class="fa-solid fa-trash-can"></i>
@@ -593,8 +605,42 @@
         }
     };
 
-   // ==========================================
-    // MESIN AI & QR UTAMA (STATUS AI HIJAU SETELAH KAMERA MENYALA)
+    // ==========================================
+    // MATIKAN KAMERA HARDWARE & RESET WADAH VIDEO (ANTI removeChild ERROR)
+    // ==========================================
+    async function gtwMatikanKameraTotal() {
+        if (gtwFaceInterval) {
+            clearInterval(gtwFaceInterval);
+            gtwFaceInterval = null;
+        }
+        if (gtwVideoCheckInterval) {
+            clearInterval(gtwVideoCheckInterval);
+            gtwVideoCheckInterval = null;
+        }
+        document.querySelectorAll('#gtw-videoFeed video').forEach(v => {
+            try {
+                if (v.srcObject && typeof v.srcObject.getTracks === 'function') {
+                    v.srcObject.getTracks().forEach(track => track.stop());
+                }
+                v.srcObject = null;
+            } catch (e) {}
+        });
+        if (gtwHtml5QrCodeInstance) {
+            const instanceLama = gtwHtml5QrCodeInstance;
+            gtwHtml5QrCodeInstance = null;
+            try { await instanceLama.stop(); } catch (e) {}
+        }
+        // Ganti elemen wadah video dengan klon kosong agar html5-qrcode mulai bersih tanpa sisa node lama
+        const feed = document.getElementById('gtw-videoFeed');
+        if (feed && feed.parentNode) {
+            const feedBaru = feed.cloneNode(false);
+            feedBaru.classList.remove('gtw-ready');
+            feed.parentNode.replaceChild(feedBaru, feed);
+        }
+    }
+
+    // ==========================================
+    // MESIN AI & QR UTAMA
     // ==========================================
     window.gtwMulaiSistem = async function () {
         gtwPancingSuaraSenyap();
@@ -610,20 +656,22 @@
             typeof faceapi !== 'undefined' &&
             Boolean(faceapi.nets.tinyFaceDetector.params);
 
-        btnStart.innerHTML = modulSudahSiap
-            ? `<i class="fa-solid fa-camera-rotate fa-spin mr-2"></i> Menyiapkan Kamera...`
-            : `<i class="fa-solid fa-spinner fa-spin mr-2"></i> Menginisiasi AI...`;
-        btnStart.disabled = true;
+        if (btnStart) {
+            btnStart.innerHTML = modulSudahSiap
+                ? `<i class="fa-solid fa-camera-rotate fa-spin mr-2"></i> Menyiapkan Kamera...`
+                : `<i class="fa-solid fa-spinner fa-spin mr-2"></i> Menginisiasi AI...`;
+            btnStart.disabled = true;
+        }
 
         try {
             if (!modulSudahSiap) {
-                if (aiStatus) aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Memuat Modul...`;
+                if (aiStatus) aiStatus.innerHTML = `<span class="text-amber-400"><i class="fa-solid fa-spinner fa-spin"></i> Memuat Modul AI...</span>`;
                 await Promise.all([
                     gtwMuatLibrary('https://unpkg.com/html5-qrcode', () => typeof Html5Qrcode !== 'undefined'),
                     gtwMuatLibrary('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.min.js', () => typeof faceapi !== 'undefined')
                 ]);
 
-                if (aiStatus) aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Memuat Model Wajah...`;
+                if (aiStatus) aiStatus.innerHTML = `<span class="text-amber-400"><i class="fa-solid fa-spinner fa-spin"></i> Memuat Model Wajah...</span>`;
                 const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
                 await Promise.all([
                     faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
@@ -632,7 +680,7 @@
                 ]);
             }
 
-            if (aiStatus) aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Menyalakan Kamera...`;
+            if (aiStatus) aiStatus.innerHTML = `<span class="text-amber-400"><i class="fa-solid fa-spinner fa-spin"></i> Menyalakan Kamera...</span>`;
             await gtwMuatDaftarWajah();
 
             gtwHtml5QrCodeInstance = new Html5Qrcode("gtw-videoFeed");
@@ -677,18 +725,29 @@
             const videoEl = document.querySelector('#gtw-videoFeed video');
             if (videoEl) {
                 let videoSudahSiap = false;
+                let aiSudahDeteksiPertama = false;
+
                 const onVideoSiap = () => {
                     if (videoSudahSiap) return;
+                    if (videoEl.paused || videoEl.readyState < 3 || !videoEl.videoWidth || !videoEl.videoHeight || videoEl.currentTime <= 0.05) {
+                        return;
+                    }
                     videoSudahSiap = true;
 
-                    // Baru berubah hijau saat gambar kamera benar-benar menyala di layar
-                    if (aiStatus) {
-                        aiStatus.innerHTML = `<span class="text-emerald-400"><i class="fa-solid fa-brain"></i> AI Aktif & Siap</span>`;
+                    if (gtwVideoCheckInterval) {
+                        clearInterval(gtwVideoCheckInterval);
+                        gtwVideoCheckInterval = null;
                     }
+
                     if (videoFeedEl) videoFeedEl.classList.add('gtw-ready');
-                    cameraLoading.style.display = 'none';
-                    scanLine.classList.remove('hidden');
-                    document.getElementById('gtw-btn-flip-cam').classList.remove('hidden');
+                    if (cameraLoading) cameraLoading.style.display = 'none';
+                    if (scanLine) scanLine.classList.remove('hidden');
+                    const flipBtn = document.getElementById('gtw-btn-flip-cam');
+                    if (flipBtn) flipBtn.classList.remove('hidden');
+
+                    if (aiStatus) {
+                        aiStatus.innerHTML = `<span class="text-amber-400"><i class="fa-solid fa-spinner fa-spin"></i> Mengaktifkan AI Wajah...</span>`;
+                    }
 
                     document.querySelectorAll('#gtw-videoFeed canvas').forEach(c => c.remove());
                     const canvas = faceapi.createCanvasFromMedia(videoEl);
@@ -705,9 +764,19 @@
                             clearInterval(gtwFaceInterval);
                             return;
                         }
+                        if (videoEl.paused || videoEl.readyState < 2) return;
+
                         const detections = await faceapi.detectAllFaces(videoEl, new faceapi.TinyFaceDetectorOptions())
                             .withFaceLandmarks()
                             .withFaceDescriptors();
+
+                        if (!aiSudahDeteksiPertama) {
+                            aiSudahDeteksiPertama = true;
+                            const statusEl = document.getElementById('gtw-ai-status');
+                            if (statusEl) {
+                                statusEl.innerHTML = `<span class="text-emerald-400"><i class="fa-solid fa-brain"></i> AI Aktif & Siap</span>`;
+                            }
+                        }
 
                         const resizedDetections = faceapi.resizeResults(detections, displaySize);
                         canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
@@ -769,25 +838,34 @@
                     }, 150);
                 };
 
-                if (!videoEl.paused && videoEl.readyState >= 2) {
-                    onVideoSiap();
-                } else {
-                    videoEl.addEventListener('playing', onVideoSiap, { once: true });
+                ['playing', 'loadeddata', 'canplay', 'timeupdate'].forEach(ev => {
+                    videoEl.addEventListener(ev, onVideoSiap);
+                });
+                onVideoSiap();
+                if (!videoSudahSiap) {
+                    if (gtwVideoCheckInterval) clearInterval(gtwVideoCheckInterval);
+                    gtwVideoCheckInterval = setInterval(onVideoSiap, 100);
                 }
             }
         } catch (err) {
             if (aiStatus) {
                 aiStatus.innerHTML = `<span class="text-rose-400"><i class="fa-solid fa-triangle-exclamation"></i> Kamera Gagal</span>`;
             }
-            btnStart.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-2"></i> COBA LAGI`;
-            btnStart.disabled = false;
-            btnStart.classList.replace('bg-emerald-500', 'bg-rose-500');
-            errorText.innerHTML = `<span class="text-rose-400 font-bold block mt-2 text-lg">ERROR: ${err.name || err.message || err}</span>`;
+            if (btnStart) {
+                btnStart.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-2"></i> COBA LAGI`;
+                btnStart.disabled = false;
+                btnStart.classList.replace('bg-emerald-500', 'bg-rose-500');
+            }
+            if (errorText) {
+                errorText.innerHTML = `<span class="text-rose-400 font-bold block mt-2 text-lg">ERROR: ${gtwEscapeHtml(err.name || err.message || err)}</span>`;
+            }
         }
     };
 
     window.gtwGantiKamera = async function () {
-        if (!gtwHtml5QrCodeInstance) return;
+        if (gtwIsSwitchingCam || !document.getElementById('smart-gateway-overlay')) return;
+        gtwIsSwitchingCam = true;
+
         const videoFeedEl = document.getElementById('gtw-videoFeed');
         const cameraLoading = document.getElementById('gtw-camera-loading');
         const btnStart = document.getElementById('gtw-btn-start');
@@ -795,10 +873,9 @@
         const aiStatus = document.getElementById('gtw-ai-status');
 
         try {
-            if (gtwFaceInterval) clearInterval(gtwFaceInterval);
             if (videoFeedEl) videoFeedEl.classList.remove('gtw-ready');
             if (scanLine) scanLine.classList.add('hidden');
-            if (aiStatus) aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Memutar Kamera...`;
+            if (aiStatus) aiStatus.innerHTML = `<span class="text-amber-400"><i class="fa-solid fa-spinner fa-spin"></i> Memutar Kamera...</span>`;
 
             if (cameraLoading && btnStart) {
                 btnStart.innerHTML = `<i class="fa-solid fa-camera-rotate fa-spin mr-2"></i> Memutar Kamera...`;
@@ -806,14 +883,16 @@
                 cameraLoading.style.display = 'flex';
             }
 
-            await gtwHtml5QrCodeInstance.stop();
-            document.querySelectorAll('#gtw-videoFeed canvas').forEach(c => c.remove());
+            await gtwMatikanKameraTotal();
             gtwActiveFacingMode = (gtwActiveFacingMode === "user") ? "environment" : "user";
             await window.gtwMulaiSistem();
         } catch (e) {
-            alert("Gagal mengganti kamera: " + e);
+            console.warn("Info ganti kamera:", e);
+        } finally {
+            gtwIsSwitchingCam = false;
         }
     };
+
     // ==========================================
     // BUKA & TUTUP OTOMATIS VIA GESTUR / TOMBOL KEMBALI
     // ==========================================
@@ -835,12 +914,11 @@
         const lama = document.getElementById('smart-gateway-overlay');
         if (lama) lama.remove();
 
-        // Daftarkan state riwayat agar swipe samping / tombol Kembali HP menutup Gateway dengan mulus
-        if (!(history.state && history.state.smartGatewayOpen)) {
-            history.pushState({ smartGatewayOpen: true }, '', window.location.href);
+        if (window.location.hash !== '#smart-gateway') {
+            history.pushState({ smartGatewayOpen: true }, '', '#smart-gateway');
         }
 
-        const namaRuang = ws.nama.replace(/_/g, ' ');
+        const namaRuang = gtwEscapeHtml(ws.nama.replace(/_/g, ' '));
         const htmlGateway = `
         <div id="smart-gateway-overlay" class="fixed inset-0 z-[9999] bg-slate-900 text-white min-h-screen flex flex-col overflow-y-auto lg:overflow-hidden">
             <header class="bg-slate-800/80 backdrop-blur-md border-b border-slate-700 py-3 px-4 lg:py-4 lg:px-8 flex flex-col lg:flex-row lg:justify-between lg:items-center gap-3 z-10 shadow-lg">
@@ -937,24 +1015,29 @@
         </div>`;
 
         document.body.insertAdjacentHTML('beforeend', htmlGateway);
+
+        // Pastikan jika ui.js menyembunyikan overlay saat popstate, kamera tetap mati bersih
+        const overlayBaru = document.getElementById('smart-gateway-overlay');
+        if (overlayBaru) {
+            new MutationObserver(() => {
+                if (overlayBaru.classList.contains('hidden')) {
+                    window.tutupSmartGateway(true);
+                }
+            }).observe(overlayBaru, { attributes: true, attributeFilter: ['class'] });
+        }
+
         if (gtwAntreanKirimCloud.length > 0) gtwProsesAntreanCloud();
     };
 
-    window.tutupSmartGateway = async function (dariPopstate = false) {
-        if (gtwFaceInterval) {
-            clearInterval(gtwFaceInterval);
-            gtwFaceInterval = null;
-        }
-        if (gtwHtml5QrCodeInstance) {
-            try { await gtwHtml5QrCodeInstance.stop(); } catch (e) {}
-            gtwHtml5QrCodeInstance = null;
-        }
+    window.tutupSmartGateway = async function (dariNavigasi = false) {
+        await gtwMatikanKameraTotal();
+
         const overlay = document.getElementById('smart-gateway-overlay');
         if (overlay) overlay.remove();
         const modal = document.getElementById('gtw-modal-list-wajah');
         if (modal) modal.remove();
 
-        if (!dariPopstate && history.state && history.state.smartGatewayOpen) {
+        if (!dariNavigasi && window.location.hash === '#smart-gateway') {
             history.back();
         }
 
@@ -964,11 +1047,13 @@
         }
     };
 
-    window.addEventListener('popstate', function () {
-        if (document.getElementById('smart-gateway-overlay')) {
+    function gtwHandleBackNavigation() {
+        if (document.getElementById('smart-gateway-overlay') && window.location.hash !== '#smart-gateway') {
             window.tutupSmartGateway(true);
         }
-    });
+    }
+    window.addEventListener('popstate', gtwHandleBackNavigation);
+    window.addEventListener('hashchange', gtwHandleBackNavigation);
 
     // ==========================================
     // ARAHKAN TOMBOL "BUKA GATEWAY" DI DASHBOARD KE LAYAR TERPADU
