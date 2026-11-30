@@ -1,5 +1,5 @@
 // ============================================================================
-// MODUL TERPADU: SMART GATEWAY UNIVERSAL STATION (FULL MERGED)
+// MODUL TERPADU: SMART GATEWAY UNIVERSAL STATION
 // ============================================================================
 (function () {
     const URL_GATEWAY_PUSAT = "https://script.google.com/macros/s/AKfycbzcHLMR_oS83RcSUucJ5PWEkD7MxIAkNf_vQ-tDOHaUeJ-AelGf0KmPZTCW9EGyEHxJ/exec";
@@ -141,6 +141,7 @@
             }
             const sc = document.createElement('script');
             sc.src = url;
+            sc.crossOrigin = 'anonymous';
             sc.onload = resolve;
             sc.onerror = () => reject(new Error('Gagal memuat: ' + url));
             document.head.appendChild(sc);
@@ -606,7 +607,7 @@
     };
 
     // ==========================================
-    // MATIKAN KAMERA HARDWARE & RESET WADAH VIDEO (ANTI removeChild ERROR)
+    // MATIKAN KAMERA HARDWARE & RESET WADAH VIDEO (URUTAN AMAN)
     // ==========================================
     async function gtwMatikanKameraTotal() {
         if (gtwFaceInterval) {
@@ -617,6 +618,12 @@
             clearInterval(gtwVideoCheckInterval);
             gtwVideoCheckInterval = null;
         }
+        if (gtwHtml5QrCodeInstance) {
+            const instanceLama = gtwHtml5QrCodeInstance;
+            gtwHtml5QrCodeInstance = null;
+            try { await instanceLama.stop(); } catch (e) {}
+            try { instanceLama.clear(); } catch (e) {}
+        }
         document.querySelectorAll('#gtw-videoFeed video').forEach(v => {
             try {
                 if (v.srcObject && typeof v.srcObject.getTracks === 'function') {
@@ -625,12 +632,8 @@
                 v.srcObject = null;
             } catch (e) {}
         });
-        if (gtwHtml5QrCodeInstance) {
-            const instanceLama = gtwHtml5QrCodeInstance;
-            gtwHtml5QrCodeInstance = null;
-            try { await instanceLama.stop(); } catch (e) {}
-        }
-        // Ganti elemen wadah video dengan klon kosong agar html5-qrcode mulai bersih tanpa sisa node lama
+        await new Promise(r => setTimeout(r, 200));
+
         const feed = document.getElementById('gtw-videoFeed');
         if (feed && feed.parentNode) {
             const feedBaru = feed.cloneNode(false);
@@ -1016,7 +1019,6 @@
 
         document.body.insertAdjacentHTML('beforeend', htmlGateway);
 
-        // Pastikan jika ui.js menyembunyikan overlay saat popstate, kamera tetap mati bersih
         const overlayBaru = document.getElementById('smart-gateway-overlay');
         if (overlayBaru) {
             new MutationObserver(() => {
