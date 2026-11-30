@@ -1,5 +1,5 @@
 // ============================================================================
-// MODUL TERPADU: SMART GATEWAY UNIVERSAL STATION (SATU KESATUAN SMART TEACHER)
+// MODUL TERPADU: SMART GATEWAY UNIVERSAL STATION (FINAL MERGED)
 // ============================================================================
 (function () {
     const URL_GATEWAY_PUSAT = "https://script.google.com/macros/s/AKfycbzcHLMR_oS83RcSUucJ5PWEkD7MxIAkNf_vQ-tDOHaUeJ-AelGf0KmPZTCW9EGyEHxJ/exec";
@@ -69,14 +69,36 @@
                 90% { opacity: 1; }
                 100% { top: 100%; opacity: 0; }
             }
+            /* Kunci ukuran videoFeed agar html5-qrcode tidak menggeser layar naik-turun */
+            #gtw-videoFeed,
+            #gtw-videoFeed > div {
+                position: absolute !important;
+                inset: 0 !important;
+                width: 100% !important;
+                height: 100% !important;
+                overflow: hidden !important;
+            }
+            #gtw-videoFeed {
+                opacity: 0;
+                transition: opacity 0.25s ease;
+            }
+            #gtw-videoFeed.gtw-ready {
+                opacity: 1;
+            }
             #gtw-videoFeed canvas {
-                position: absolute; top: 0; left: 0;
-                width: 100%; height: 100%;
-                pointer-events: none; z-index: 20;
+                position: absolute !important;
+                top: 0 !important;
+                left: 0 !important;
+                width: 100% !important;
+                height: 100% !important;
+                pointer-events: none;
+                z-index: 20;
             }
             #gtw-videoFeed video {
-                width: 100% !important; height: 100% !important;
-                object-fit: cover !important; object-position: center !important;
+                width: 100% !important;
+                height: 100% !important;
+                object-fit: cover !important;
+                object-position: center !important;
             }
             .gtw-mode-btn { transition: all 0.3s ease; }
             .gtw-mode-active {
@@ -570,7 +592,7 @@
     };
 
     // ==========================================
-    // MESIN AI & QR UTAMA
+    // MESIN AI & QR UTAMA (TRANSISI HALUS TANPA KEDIP)
     // ==========================================
     window.gtwMulaiSistem = async function () {
         gtwPancingSuaraSenyap();
@@ -581,25 +603,34 @@
         const scanLine = document.getElementById('gtw-scan-line-anim');
         const errorText = document.getElementById('gtw-error-text');
 
-        btnStart.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-2"></i> Menginisiasi AI...`;
+        const modulSudahSiap =
+            typeof Html5Qrcode !== 'undefined' &&
+            typeof faceapi !== 'undefined' &&
+            Boolean(faceapi.nets.tinyFaceDetector.params);
+
+        btnStart.innerHTML = modulSudahSiap
+            ? `<i class="fa-solid fa-camera-rotate fa-spin mr-2"></i> Menyiapkan Kamera...`
+            : `<i class="fa-solid fa-spinner fa-spin mr-2"></i> Menginisiasi AI...`;
         btnStart.disabled = true;
 
         try {
-            aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Memuat Modul...`;
-            await Promise.all([
-                gtwMuatLibrary('https://unpkg.com/html5-qrcode', () => typeof Html5Qrcode !== 'undefined'),
-                gtwMuatLibrary('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.min.js', () => typeof faceapi !== 'undefined')
-            ]);
+            if (!modulSudahSiap) {
+                aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Memuat Modul...`;
+                await Promise.all([
+                    gtwMuatLibrary('https://unpkg.com/html5-qrcode', () => typeof Html5Qrcode !== 'undefined'),
+                    gtwMuatLibrary('https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.min.js', () => typeof faceapi !== 'undefined')
+                ]);
 
-            aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Memuat Model Wajah...`;
-            const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
-            await Promise.all([
-                faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-                faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
-                faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
-            ]);
-            aiStatus.innerHTML = `<span class="text-emerald-400"><i class="fa-solid fa-brain"></i> AI Aktif & Siap</span>`;
-            await gtwMuatDaftarWajah();
+                aiStatus.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Memuat Model Wajah...`;
+                const MODEL_URL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/';
+                await Promise.all([
+                    faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+                    faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+                    faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+                ]);
+                aiStatus.innerHTML = `<span class="text-emerald-400"><i class="fa-solid fa-brain"></i> AI Aktif & Siap</span>`;
+                await gtwMuatDaftarWajah();
+            }
 
             gtwHtml5QrCodeInstance = new Html5Qrcode("gtw-videoFeed");
             await gtwHtml5QrCodeInstance.start(
@@ -639,13 +670,20 @@
                 () => {}
             );
 
-            cameraLoading.style.display = 'none';
-            scanLine.classList.remove('hidden');
-            document.getElementById('gtw-btn-flip-cam').classList.remove('hidden');
-
+            const videoFeedEl = document.getElementById('gtw-videoFeed');
             const videoEl = document.querySelector('#gtw-videoFeed video');
             if (videoEl) {
-                videoEl.addEventListener('playing', () => {
+                let videoSudahSiap = false;
+                const onVideoSiap = () => {
+                    if (videoSudahSiap) return;
+                    videoSudahSiap = true;
+
+                    if (videoFeedEl) videoFeedEl.classList.add('gtw-ready');
+                    cameraLoading.style.display = 'none';
+                    scanLine.classList.remove('hidden');
+                    document.getElementById('gtw-btn-flip-cam').classList.remove('hidden');
+
+                    document.querySelectorAll('#gtw-videoFeed canvas').forEach(c => c.remove());
                     const canvas = faceapi.createCanvasFromMedia(videoEl);
                     document.getElementById('gtw-videoFeed').append(canvas);
                     const displaySize = { width: videoEl.videoWidth, height: videoEl.videoHeight };
@@ -722,7 +760,13 @@
                             setTimeout(() => { wajahTerkonfirmasiTerakhir = ""; }, 2000);
                         }
                     }, 150);
-                });
+                };
+
+                if (!videoEl.paused && videoEl.readyState >= 2) {
+                    onVideoSiap();
+                } else {
+                    videoEl.addEventListener('playing', onVideoSiap, { once: true });
+                }
             }
         } catch (err) {
             btnStart.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-2"></i> COBA LAGI`;
@@ -734,8 +778,22 @@
 
     window.gtwGantiKamera = async function () {
         if (!gtwHtml5QrCodeInstance) return;
+        const videoFeedEl = document.getElementById('gtw-videoFeed');
+        const cameraLoading = document.getElementById('gtw-camera-loading');
+        const btnStart = document.getElementById('gtw-btn-start');
+        const scanLine = document.getElementById('gtw-scan-line-anim');
+
         try {
             if (gtwFaceInterval) clearInterval(gtwFaceInterval);
+            if (videoFeedEl) videoFeedEl.classList.remove('gtw-ready');
+            if (scanLine) scanLine.classList.add('hidden');
+
+            if (cameraLoading && btnStart) {
+                btnStart.innerHTML = `<i class="fa-solid fa-camera-rotate fa-spin mr-2"></i> Memutar Kamera...`;
+                btnStart.disabled = true;
+                cameraLoading.style.display = 'flex';
+            }
+
             await gtwHtml5QrCodeInstance.stop();
             document.querySelectorAll('#gtw-videoFeed canvas').forEach(c => c.remove());
             gtwActiveFacingMode = (gtwActiveFacingMode === "user") ? "environment" : "user";
@@ -745,26 +803,8 @@
         }
     };
 
-    window.gtwToggleFullScreen = function () {
-        const icon = document.getElementById('gtw-fs-icon');
-        if (!document.fullscreenElement) {
-            const docEl = document.documentElement;
-            const req = docEl.requestFullscreen || docEl.webkitRequestFullScreen || docEl.msRequestFullscreen;
-            if (req) {
-                req.call(docEl).catch(() => {});
-                if (icon) icon.className = "fa-solid fa-compress text-lg";
-            }
-        } else {
-            const exit = document.exitFullscreen || document.webkitExitFullscreen || document.msExitFullscreen;
-            if (exit) {
-                exit.call(document).catch(() => {});
-                if (icon) icon.className = "fa-solid fa-expand text-lg";
-            }
-        }
-    };
-
     // ==========================================
-    // BUKA & TUTUP LAYAR PENUH SMART GATEWAY
+    // BUKA & TUTUP LAYAR SMART GATEWAY (TANPA FULLSCREEN BUTTON)
     // ==========================================
     window.bukaSmartGateway = function () {
         const ws = gtwGetWorkspace();
@@ -801,14 +841,9 @@
                         </div>
                     </div>
 
-                    <div class="flex lg:hidden items-center gap-2 shrink-0">
-                        <button onclick="gtwToggleFullScreen()" title="Layar Penuh" class="bg-slate-700/50 hover:bg-slate-600 text-slate-300 hover:text-white border border-slate-600 w-10 h-10 rounded-xl flex items-center justify-center transition-all shadow-sm">
-                            <i class="fa-solid fa-expand text-base"></i>
-                        </button>
-                        <button onclick="tutupSmartGateway()" title="Kembali ke Smart Teacher" class="bg-rose-500/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 px-3 h-10 rounded-xl flex items-center justify-center gap-1.5 font-bold text-xs transition-all shadow-sm">
-                            <i class="fa-solid fa-arrow-left"></i> Keluar
-                        </button>
-                    </div>
+                    <button onclick="tutupSmartGateway()" title="Kembali ke Smart Teacher" class="lg:hidden bg-rose-500/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 px-3 h-10 rounded-xl flex items-center justify-center gap-1.5 font-bold text-xs transition-all shadow-sm shrink-0">
+                        <i class="fa-solid fa-arrow-left"></i> Keluar
+                    </button>
                 </div>
 
                 <div class="flex bg-slate-900 p-1 rounded-xl border border-slate-700/50 shadow-inner w-full lg:w-auto">
@@ -827,9 +862,6 @@
                             <i class="fa-solid fa-brain"></i> Menunggu Modul...
                         </p>
                     </div>
-                    <button onclick="gtwToggleFullScreen()" title="Layar Penuh" class="bg-slate-700/50 hover:bg-slate-600 text-slate-300 hover:text-white border border-slate-600 w-11 h-11 rounded-xl flex items-center justify-center transition-all shadow-sm">
-                        <i id="gtw-fs-icon" class="fa-solid fa-expand text-lg"></i>
-                    </button>
                     <button onclick="tutupSmartGateway()" title="Kembali ke Smart Teacher" class="bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 px-4 h-11 rounded-xl flex items-center justify-center gap-2 font-bold text-xs tracking-wide transition-all shadow-sm">
                         <i class="fa-solid fa-arrow-left"></i> Keluar
                     </button>
@@ -908,9 +940,6 @@
             try { await gtwHtml5QrCodeInstance.stop(); } catch (e) {}
             gtwHtml5QrCodeInstance = null;
         }
-        if (document.fullscreenElement && document.exitFullscreen) {
-            document.exitFullscreen().catch(() => {});
-        }
         const overlay = document.getElementById('smart-gateway-overlay');
         if (overlay) overlay.remove();
         const modal = document.getElementById('gtw-modal-list-wajah');
@@ -955,7 +984,7 @@
     }
 
     document.addEventListener('click', function (e) {
-        const targetBtn = e.target.closest('button, a');
+        const targetBtn = e.target.closest('#main-content button, #main-content a');
         if (!targetBtn) return;
         const teks = (targetBtn.textContent || '').trim();
         const aksi = (targetBtn.getAttribute('onclick') || '') + ' ' + (targetBtn.getAttribute('href') || '');
