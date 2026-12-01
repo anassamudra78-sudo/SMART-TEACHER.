@@ -588,16 +588,103 @@
         }
         return terbaik;
     }
+   let gtwFilterKelasWajah = "";
+
+    function gtwPerbaruiMatcherLokal() {
+        const infoWajah = document.getElementById('gtw-info-wajah-terdaftar');
+        if (gtwGlobalDataWajah && gtwGlobalDataWajah.length > 0) {
+            const labeledDescriptors = [];
+            for (const data of gtwGlobalDataWajah) {
+                if (data.descriptor) {
+                    const descriptorArray = new Float32Array(JSON.parse(data.descriptor));
+                    labeledDescriptors.push(new faceapi.LabeledFaceDescriptors(String(data.id), [descriptorArray]));
+                }
+            }
+            if (labeledDescriptors.length > 0) {
+                gtwFaceMatcher = new faceapi.FaceMatcher(labeledDescriptors, 0.38);
+                if (infoWajah) infoWajah.innerHTML = `${labeledDescriptors.length} Wajah Terdaftar`;
+                return;
+            }
+        }
+        gtwFaceMatcher = null;
+        if (infoWajah) infoWajah.innerHTML = `0 Wajah Terdaftar`;
+    }
+
+    window.gtwRenderListWajahModal = function () {
+        const contentContainer = document.getElementById('gtw-modal-list-content');
+        const infoJumlah = document.getElementById('gtw-filter-jumlah-wajah');
+        const inputCari = document.getElementById('gtw-filter-cari-wajah');
+        if (!contentContainer) return;
+
+        const kataKunci = (inputCari ? inputCari.value : '').trim().toLowerCase();
+        const totalSemua = Array.isArray(gtwGlobalDataWajah) ? gtwGlobalDataWajah.length : 0;
+
+        if (totalSemua === 0) {
+            if (infoJumlah) infoJumlah.textContent = '0 wajah terdaftar';
+            contentContainer.innerHTML = `<p class="text-center text-slate-400 text-sm py-10">Belum ada data wajah terdaftar atau sedang dimuat...</p>`;
+            return;
+        }
+
+        const hasilFilter = gtwGlobalDataWajah.filter((w) => {
+            const parts = String(w.id || "").split('|');
+            const nisUser = (parts[0] || '').trim().toLowerCase();
+            const namaUser = (parts[1] || '').trim().toLowerCase();
+            const kelasUser = (parts[2] || '').trim();
+
+            const cocokKelas = !gtwFilterKelasWajah || kelasUser.toLowerCase() === gtwFilterKelasWajah.toLowerCase();
+            const cocokCari = !kataKunci || namaUser.includes(kataKunci) || nisUser.includes(kataKunci);
+            return cocokKelas && cocokCari;
+        });
+
+        if (infoJumlah) {
+            infoJumlah.textContent = gtwFilterKelasWajah
+                ? `Kelas ${gtwFilterKelasWajah}: ${hasilFilter.length} siswa`
+                : `Menampilkan ${hasilFilter.length} dari ${totalSemua} wajah`;
+        }
+
+        if (hasilFilter.length === 0) {
+            contentContainer.innerHTML = `<p class="text-center text-slate-400 text-sm py-10">Tidak ada data wajah yang cocok pada filter ini.</p>`;
+            return;
+        }
+
+        contentContainer.innerHTML = hasilFilter.map((w) => {
+            const parts = String(w.id || "").split('|');
+            const nisUser = parts[0] || w.id;
+            const namaUser = parts[1] || "Siswa";
+            const kelasUser = parts[2] || "-";
+            return `
+                <div class="flex justify-between items-center bg-slate-800 p-3.5 rounded-2xl border border-slate-700 mb-2.5 hover:border-blue-500/50 transition-colors gap-3">
+                    <div class="min-w-0">
+                        <p class="text-white font-black text-sm uppercase truncate">${gtwEscapeHtml(namaUser)}</p>
+                        <p class="text-emerald-400 text-xs font-bold mt-0.5">NIS: ${gtwEscapeHtml(nisUser)} &nbsp;|&nbsp; Kelas: ${gtwEscapeHtml(kelasUser)}</p>
+                    </div>
+                    <button data-face-id="${gtwEscapeHtml(String(w.id || ''))}" onclick="gtwHapusWajahSatu(this)" title="Hapus Wajah Ini" class="bg-rose-500/10 text-rose-400 hover:bg-rose-500 hover:text-white p-3 rounded-xl transition-all shrink-0">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                </div>
+            `;
+        }).join('');
+    };
+
     window.gtwBukaModalDaftarWajah = function () {
         let modal = document.getElementById('gtw-modal-list-wajah');
         if (!modal) {
             const modalHtml = `
             <div id="gtw-modal-list-wajah" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-[10060] flex items-center justify-center p-4">
-                <div class="bg-slate-900 border border-slate-700 rounded-[2rem] p-6 w-full max-w-md shadow-2xl relative max-h-[85vh] flex flex-col text-white">
+                <div class="bg-slate-900 border border-slate-700 rounded-[2rem] p-5 sm:p-6 w-full max-w-md shadow-2xl relative max-h-[85vh] flex flex-col text-white">
                     <button onclick="document.getElementById('gtw-modal-list-wajah').style.display='none'" class="absolute top-5 right-5 text-slate-500 hover:text-rose-500 transition-colors"><i class="fa-solid fa-xmark text-xl"></i></button>
-                    <h3 class="text-xl font-black text-white mb-2"><i class="fa-solid fa-users-viewfinder text-blue-400 mr-2"></i>Kelola Wajah Terdaftar</h3>
-                    <p class="text-xs text-slate-400 mb-5 border-b border-slate-700 pb-4">Lihat daftar siswa dan hapus pendaftaran wajahnya jika terjadi kesalahan.</p>
-                    <div id="gtw-modal-list-content" class="overflow-y-auto pr-2 flex-1"></div>
+                    <h3 class="text-xl font-black text-white mb-1"><i class="fa-solid fa-users-viewfinder text-blue-400 mr-2"></i>Kelola Wajah Terdaftar</h3>
+                    <p class="text-xs text-slate-400 mb-4">Pilih kelas untuk menyaring dan menghapus pendaftaran wajah siswa.</p>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2.5 pb-3 border-b border-slate-800">
+                        <select id="gtw-filter-kelas-wajah" onchange="gtwFilterKelasWajah = this.value; gtwRenderListWajahModal()" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-bold text-blue-300 outline-none focus:border-blue-500">
+                            <option value="">-- Semua Kelas --</option>
+                        </select>
+                        <input type="text" id="gtw-filter-cari-wajah" oninput="gtwRenderListWajahModal()" placeholder="Cari nama / NIS..." class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white placeholder-slate-500 outline-none focus:border-blue-500">
+                    </div>
+
+                    <p id="gtw-filter-jumlah-wajah" class="text-[11px] font-bold text-slate-400 mb-2.5"></p>
+                    <div id="gtw-modal-list-content" class="overflow-y-auto pr-1 flex-1"></div>
                 </div>
             </div>`;
             document.body.insertAdjacentHTML('beforeend', modalHtml);
@@ -606,50 +693,63 @@
             modal.style.display = 'flex';
         }
 
-        const contentContainer = document.getElementById('gtw-modal-list-content');
-        if (!gtwGlobalDataWajah || gtwGlobalDataWajah.length === 0) {
-            contentContainer.innerHTML = `<p class="text-center text-slate-400 text-sm py-10">Belum ada data wajah terdaftar atau sedang dimuat...</p>`;
-        } else {
-            contentContainer.innerHTML = gtwGlobalDataWajah.map((w) => {
-                const parts = String(w.id || "").split('|');
-                const nisUser = parts[0] || w.id;
-                const namaUser = parts[1] || "Siswa";
-                const kelasUser = parts[2] || "-";
-                return `
-                    <div class="flex justify-between items-center bg-slate-800 p-4 rounded-2xl border border-slate-700 mb-3 hover:border-blue-500/50 transition-colors">
-                        <div>
-                            <p class="text-white font-black text-sm uppercase">${gtwEscapeHtml(namaUser)}</p>
-                            <p class="text-emerald-400 text-xs font-bold mt-0.5">NIS: ${gtwEscapeHtml(nisUser)} &nbsp;|&nbsp; Kelas: ${gtwEscapeHtml(kelasUser)}</p>
-                        </div>
-                        <button onclick="gtwHapusWajahSatu('${String(w.id).replace(/'/g, "\\'")}', this)" class="bg-rose-500/10 text-rose-400 hover:bg-rose-500 hover:text-white p-3 rounded-xl transition-all">
-                            <i class="fa-solid fa-trash-can"></i>
-                        </button>
-                    </div>
-                `;
-            }).join('');
+        // Gabungkan daftar kelas dari Data Kelas Smart Teacher & dari data wajah yang sudah terdaftar
+        const kelasSet = new Set();
+        if (typeof AppState !== 'undefined' && AppState.db && Array.isArray(AppState.db.kelas)) {
+            AppState.db.kelas.forEach(k => {
+                if (k && k.kode) kelasSet.add(String(k.kode).trim());
+            });
         }
+        if (Array.isArray(gtwGlobalDataWajah)) {
+            gtwGlobalDataWajah.forEach(w => {
+                const kls = (String(w.id || '').split('|')[2] || '').trim();
+                if (kls && kls !== '-') kelasSet.add(kls);
+            });
+        }
+
+        const daftarKelasUrut = Array.from(kelasSet).sort((a, b) =>
+            a.localeCompare(b, 'id', { numeric: true, sensitivity: 'base' })
+        );
+
+        const selectKelas = document.getElementById('gtw-filter-kelas-wajah');
+        if (selectKelas) {
+            selectKelas.innerHTML = `<option value="">-- Semua Kelas --</option>` +
+                daftarKelasUrut.map(k => `<option value="${gtwEscapeHtml(k)}">Kelas ${gtwEscapeHtml(k)}</option>`).join('');
+            selectKelas.value = daftarKelasUrut.includes(gtwFilterKelasWajah) ? gtwFilterKelasWajah : '';
+            gtwFilterKelasWajah = selectKelas.value;
+        }
+
+        gtwRenderListWajahModal();
     };
 
-    window.gtwHapusWajahSatu = async function (idHapus, btnElement) {
+    window.gtwHapusWajahSatu = async function (btnElement) {
+        const idHapus = btnElement.getAttribute('data-face-id');
+        if (!idHapus) return;
         const ws = gtwGetWorkspace();
+
         if (confirm("Yakin ingin menghapus wajah ini dari sistem? Siswa harus daftar ulang wajahnya.")) {
+            btnElement.disabled = true;
             btnElement.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i>`;
             try {
                 await fetch(`${URL_GATEWAY_PUSAT}?action=deleteFaceSingle&id=${encodeURIComponent(idHapus)}&npsn=${encodeURIComponent(ws.npsn)}`, {
                     method: 'GET',
                     mode: 'no-cors'
                 });
+
+                // Perbarui daftar di layar & memori AI seketika tanpa menutup modal atau mereset pilihan kelas
+                gtwGlobalDataWajah = gtwGlobalDataWajah.filter(w => String(w.id) !== String(idHapus));
+                gtwPerbaruiMatcherLokal();
+                gtwRenderListWajahModal();
+
                 alert("Berhasil dihapus dari server pusat!");
-                const modal = document.getElementById('gtw-modal-list-wajah');
-                if (modal) modal.remove();
-                await gtwMuatDaftarWajah();
+                setTimeout(() => { gtwMuatDaftarWajah(); }, 1200);
             } catch (e) {
                 alert("Gagal menghapus. Periksa internet.");
+                btnElement.disabled = false;
                 btnElement.innerHTML = `<i class="fa-solid fa-trash-can"></i>`;
             }
         }
     };
-
     // ==========================================
     // MATIKAN KAMERA HARDWARE & RESET WADAH VIDEO (URUTAN AMAN)
     // ==========================================
