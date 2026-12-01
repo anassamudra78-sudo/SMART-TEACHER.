@@ -1,5 +1,5 @@
 // ============================================================================
-// MODUL TERPADU: SMART GATEWAY UNIVERSAL STATION
+// MODUL TERPADU: SMART GATEWAY UNIVERSAL STATION (CLEAN MERGED)
 // ============================================================================
 (function () {
     const URL_GATEWAY_PUSAT = "https://script.google.com/macros/s/AKfycbzcHLMR_oS83RcSUucJ5PWEkD7MxIAkNf_vQ-tDOHaUeJ-AelGf0KmPZTCW9EGyEHxJ/exec";
@@ -10,6 +10,7 @@
     let gtwEnrollTargetId = "";
     let gtwFaceMatcher = null;
     let gtwGlobalDataWajah = [];
+    let gtwFilterKelasWajah = "";
     let gtwActiveFacingMode = "user";
     let gtwHtml5QrCodeInstance = null;
     let gtwFaceInterval = null;
@@ -506,7 +507,27 @@
         }
     }
 
-  async function gtwMuatDaftarWajah() {
+    function gtwPerbaruiMatcherLokal() {
+        const infoWajah = document.getElementById('gtw-info-wajah-terdaftar');
+        if (gtwGlobalDataWajah && gtwGlobalDataWajah.length > 0 && typeof faceapi !== 'undefined') {
+            const labeledDescriptors = [];
+            for (const data of gtwGlobalDataWajah) {
+                if (data.descriptor) {
+                    const descriptorArray = new Float32Array(JSON.parse(data.descriptor));
+                    labeledDescriptors.push(new faceapi.LabeledFaceDescriptors(String(data.id), [descriptorArray]));
+                }
+            }
+            if (labeledDescriptors.length > 0) {
+                gtwFaceMatcher = new faceapi.FaceMatcher(labeledDescriptors, 0.38);
+                if (infoWajah) infoWajah.innerHTML = `${labeledDescriptors.length} Wajah Terdaftar`;
+                return;
+            }
+        }
+        gtwFaceMatcher = null;
+        if (infoWajah) infoWajah.innerHTML = `0 Wajah Terdaftar`;
+    }
+
+    async function gtwMuatDaftarWajah() {
         const ws = gtwGetWorkspace();
         const infoWajah = document.getElementById('gtw-info-wajah-terdaftar');
         try {
@@ -517,34 +538,16 @@
                 cache: "no-store"
             });
             const dataWajah = await response.json();
-            gtwGlobalDataWajah = dataWajah || [];
-
-            if (gtwGlobalDataWajah.length > 0) {
-                const labeledDescriptors = [];
-                for (const data of gtwGlobalDataWajah) {
-                    if (data.descriptor) {
-                        const descriptorArray = new Float32Array(JSON.parse(data.descriptor));
-                        labeledDescriptors.push(new faceapi.LabeledFaceDescriptors(String(data.id), [descriptorArray]));
-                    }
-                }
-                if (labeledDescriptors.length > 0) {
-                    gtwFaceMatcher = new faceapi.FaceMatcher(labeledDescriptors, 0.38);
-                    if (infoWajah) infoWajah.innerHTML = `${labeledDescriptors.length} Wajah Terdaftar`;
-                } else {
-                    gtwFaceMatcher = null;
-                    if (infoWajah) infoWajah.innerHTML = `0 Wajah Terdaftar`;
-                }
-            } else {
-                gtwFaceMatcher = null;
-                if (infoWajah) infoWajah.innerHTML = `0 Wajah Terdaftar`;
-            }
+            gtwGlobalDataWajah = Array.isArray(dataWajah) ? dataWajah : [];
+            gtwPerbaruiMatcherLokal();
         } catch (error) {
+            gtwGlobalDataWajah = [];
             gtwFaceMatcher = null;
             if (infoWajah) infoWajah.innerHTML = `0 Wajah Terdaftar`;
         }
     }
 
-    // Cek apakah posisi wajah sudah menghadap lurus ke kamera (bukan menoleh samping saat baru jalan mendekat)
+    // Cek apakah posisi wajah menghadap lurus ke kamera (tidak menoleh samping saat baru berjalan)
     function gtwCekWajahHadapLurus(landmarks) {
         if (!landmarks || !Array.isArray(landmarks.positions) || landmarks.positions.length < 46) return true;
         const pos = landmarks.positions;
@@ -581,35 +584,15 @@
         const kedua = peringkat[1] || null;
 
         if (terbaik.distance > 0.38) return null;
-
-        // Jika ada kandidat lain yang jaraknya terlalu mepet (< 0.035), tahan dulu agar tidak tertukar
         if (kedua && terbaik.distance > 0.32 && (kedua.distance - terbaik.distance) < 0.035) {
             return null;
         }
         return terbaik;
     }
-   let gtwFilterKelasWajah = "";
 
-    function gtwPerbaruiMatcherLokal() {
-        const infoWajah = document.getElementById('gtw-info-wajah-terdaftar');
-        if (gtwGlobalDataWajah && gtwGlobalDataWajah.length > 0) {
-            const labeledDescriptors = [];
-            for (const data of gtwGlobalDataWajah) {
-                if (data.descriptor) {
-                    const descriptorArray = new Float32Array(JSON.parse(data.descriptor));
-                    labeledDescriptors.push(new faceapi.LabeledFaceDescriptors(String(data.id), [descriptorArray]));
-                }
-            }
-            if (labeledDescriptors.length > 0) {
-                gtwFaceMatcher = new faceapi.FaceMatcher(labeledDescriptors, 0.38);
-                if (infoWajah) infoWajah.innerHTML = `${labeledDescriptors.length} Wajah Terdaftar`;
-                return;
-            }
-        }
-        gtwFaceMatcher = null;
-        if (infoWajah) infoWajah.innerHTML = `0 Wajah Terdaftar`;
-    }
-
+    // ==========================================
+    // KELOLA WAJAH TERDAFTAR + FILTER DROPDOWN KELAS
+    // ==========================================
     window.gtwRenderListWajahModal = function () {
         const contentContainer = document.getElementById('gtw-modal-list-content');
         const infoJumlah = document.getElementById('gtw-filter-jumlah-wajah');
@@ -693,7 +676,6 @@
             modal.style.display = 'flex';
         }
 
-        // Gabungkan daftar kelas dari Data Kelas Smart Teacher & dari data wajah yang sudah terdaftar
         const kelasSet = new Set();
         if (typeof AppState !== 'undefined' && AppState.db && Array.isArray(AppState.db.kelas)) {
             AppState.db.kelas.forEach(k => {
@@ -736,7 +718,6 @@
                     mode: 'no-cors'
                 });
 
-                // Perbarui daftar di layar & memori AI seketika tanpa menutup modal atau mereset pilihan kelas
                 gtwGlobalDataWajah = gtwGlobalDataWajah.filter(w => String(w.id) !== String(idHapus));
                 gtwPerbaruiMatcherLokal();
                 gtwRenderListWajahModal();
@@ -750,8 +731,9 @@
             }
         }
     };
+
     // ==========================================
-    // MATIKAN KAMERA HARDWARE & RESET WADAH VIDEO (URUTAN AMAN)
+    // MATIKAN KAMERA HARDWARE & RESET WADAH VIDEO
     // ==========================================
     async function gtwMatikanKameraTotal() {
         if (gtwFaceInterval) {
@@ -902,7 +884,7 @@
                     const displaySize = { width: videoEl.videoWidth, height: videoEl.videoHeight };
                     faceapi.matchDimensions(canvas, displaySize);
 
-                   let kandidatLabel = "";
+                    let kandidatLabel = "";
                     let hitunganBeruntun = 0;
                     let wajahTerkonfirmasiTerakhir = "";
 
@@ -951,7 +933,6 @@
                                 return;
                             }
 
-                            // Abaikan frame jika wajah masih jauh (< 85px) atau belum menghadap lurus ke tablet
                             if (gtwCurrentMode === 'absen' && (lebarWajah < 85 || !gtwCekWajahHadapLurus(detUtama.landmarks))) {
                                 kandidatLabel = "";
                                 hitunganBeruntun = 0;
@@ -1005,6 +986,8 @@
                             setTimeout(() => { wajahTerkonfirmasiTerakhir = ""; }, 2000);
                         }
                     }, 150);
+                };
+
                 ['playing', 'loadeddata', 'canplay', 'timeupdate'].forEach(ev => {
                     videoEl.addEventListener(ev, onVideoSiap);
                 });
