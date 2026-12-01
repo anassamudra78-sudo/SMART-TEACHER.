@@ -506,7 +506,7 @@
         }
     }
 
-    async function gtwMuatDaftarWajah() {
+  async function gtwMuatDaftarWajah() {
         const ws = gtwGetWorkspace();
         const infoWajah = document.getElementById('gtw-info-wajah-terdaftar');
         try {
@@ -528,7 +528,7 @@
                     }
                 }
                 if (labeledDescriptors.length > 0) {
-                    gtwFaceMatcher = new faceapi.FaceMatcher(labeledDescriptors, 0.40);
+                    gtwFaceMatcher = new faceapi.FaceMatcher(labeledDescriptors, 0.38);
                     if (infoWajah) infoWajah.innerHTML = `${labeledDescriptors.length} Wajah Terdaftar`;
                 } else {
                     gtwFaceMatcher = null;
@@ -544,6 +544,50 @@
         }
     }
 
+    // Cek apakah posisi wajah sudah menghadap lurus ke kamera (bukan menoleh samping saat baru jalan mendekat)
+    function gtwCekWajahHadapLurus(landmarks) {
+        if (!landmarks || !Array.isArray(landmarks.positions) || landmarks.positions.length < 46) return true;
+        const pos = landmarks.positions;
+        const mataKiriX = (pos[36].x + pos[39].x) / 2;
+        const mataKananX = (pos[42].x + pos[45].x) / 2;
+        const tengahMataX = (mataKiriX + mataKananX) / 2;
+        const jarakMata = Math.abs(mataKananX - mataKiriX);
+        if (jarakMata < 20) return false;
+
+        const hidungX = pos[30].x;
+        const rasioMenoleh = Math.abs(hidungX - tengahMataX) / jarakMata;
+        return rasioMenoleh <= 0.28;
+    }
+
+    // Pencocokan ambang 0.38 + wajib unggul jelas dibanding kandidat peringkat kedua
+    function gtwCariKandidatAkurat(queryDescriptor) {
+        if (!gtwFaceMatcher || !Array.isArray(gtwFaceMatcher.labeledDescriptors) || gtwFaceMatcher.labeledDescriptors.length === 0) {
+            return null;
+        }
+        const peringkat = [];
+        for (const item of gtwFaceMatcher.labeledDescriptors) {
+            if (!item.descriptors || item.descriptors.length === 0) continue;
+            let jarakMin = Infinity;
+            for (const d of item.descriptors) {
+                const jarak = faceapi.euclideanDistance(queryDescriptor, d);
+                if (jarak < jarakMin) jarakMin = jarak;
+            }
+            peringkat.push({ label: item.label, distance: jarakMin });
+        }
+        if (peringkat.length === 0) return null;
+        peringkat.sort((a, b) => a.distance - b.distance);
+
+        const terbaik = peringkat[0];
+        const kedua = peringkat[1] || null;
+
+        if (terbaik.distance > 0.38) return null;
+
+        // Jika ada kandidat lain yang jaraknya terlalu mepet (< 0.035), tahan dulu agar tidak tertukar
+        if (kedua && terbaik.distance > 0.32 && (kedua.distance - terbaik.distance) < 0.035) {
+            return null;
+        }
+        return terbaik;
+    }
     window.gtwBukaModalDaftarWajah = function () {
         let modal = document.getElementById('gtw-modal-list-wajah');
         if (!modal) {
@@ -758,7 +802,8 @@
                     const displaySize = { width: videoEl.videoWidth, height: videoEl.videoHeight };
                     faceapi.matchDimensions(canvas, displaySize);
 
-                    let bufferWajah = {};
+                   let kandidatLabel = "";
+                    let hitunganBeruntun = 0;
                     let wajahTerkonfirmasiTerakhir = "";
 
                     if (gtwFaceInterval) clearInterval(gtwFaceInterval);
@@ -769,7 +814,10 @@
                         }
                         if (videoEl.paused || videoEl.readyState < 2) return;
 
-                        const detections = await faceapi.detectAllFaces(videoEl, new faceapi.TinyFaceDetectorOptions())
+                        const detections = await faceapi.detectAllFaces(
+                            videoEl,
+                            new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.6 })
+                        )
                             .withFaceLandmarks()
                             .withFaceDescriptors();
 
@@ -786,7 +834,9 @@
                         faceapi.draw.drawDetections(canvas, resizedDetections);
 
                         if (detections.length > 0) {
-                            const sidikWajah = detections[0].descriptor;
+                            const detUtama = detections[0];
+                            const sidikWajah = detUtama.descriptor;
+                            const lebarWajah = detUtama.detection.box.width;
 
                             if (gtwIsEnrolling && gtwCurrentMode === 'daftar') {
                                 gtwKirimSidikWajahKePusat(gtwEnrollTargetId, sidikWajah);
@@ -801,19 +851,32 @@
                                 return;
                             }
 
-                            if (gtwCurrentMode === 'absen' && gtwFaceMatcher && !gtwFaceScanned) {
-                                const bestMatch = gtwFaceMatcher.findBestMatch(sidikWajah);
+                            // Abaikan frame jika wajah masih jauh (< 85px) atau belum menghadap lurus ke tablet
+                            if (gtwCurrentMode === 'absen' && (lebarWajah < 85 || !gtwCekWajahHadapLurus(detUtama.landmarks))) {
+                                kandidatLabel = "";
+                                hitunganBeruntun = 0;
+                                return;
+                            }
 
-                                if (bestMatch.label !== "unknown") {
+                            if (gtwCurrentMode === 'absen' && gtwFaceMatcher && !gtwFaceScanned) {
+                                const bestMatch = gtwCariKandidatAkurat(sidikWajah);
+
+                                if (bestMatch) {
                                     const labelMentah = bestMatch.label;
                                     if (labelMentah === wajahTerkonfirmasiTerakhir) return;
 
-                                    bufferWajah[labelMentah] = (bufferWajah[labelMentah] || 0) + 1;
+                                    if (labelMentah === kandidatLabel) {
+                                        hitunganBeruntun++;
+                                    } else {
+                                        kandidatLabel = labelMentah;
+                                        hitunganBeruntun = 1;
+                                    }
 
-                                    if (bufferWajah[labelMentah] >= 3) {
+                                    if (hitunganBeruntun >= 3) {
                                         gtwFaceScanned = true;
                                         wajahTerkonfirmasiTerakhir = labelMentah;
-                                        bufferWajah = {};
+                                        kandidatLabel = "";
+                                        hitunganBeruntun = 0;
 
                                         const nisSiswa = labelMentah.split('|')[0];
                                         const nowLocal = new Date();
@@ -831,16 +894,17 @@
                                         setTimeout(() => { gtwFaceScanned = false; }, 4000);
                                     }
                                 } else {
-                                    bufferWajah = {};
+                                    kandidatLabel = "";
+                                    hitunganBeruntun = 0;
                                     setTimeout(() => { wajahTerkonfirmasiTerakhir = ""; }, 5000);
                                 }
                             }
                         } else {
+                            kandidatLabel = "";
+                            hitunganBeruntun = 0;
                             setTimeout(() => { wajahTerkonfirmasiTerakhir = ""; }, 2000);
                         }
                     }, 150);
-                };
-
                 ['playing', 'loadeddata', 'canplay', 'timeupdate'].forEach(ev => {
                     videoEl.addEventListener(ev, onVideoSiap);
                 });
