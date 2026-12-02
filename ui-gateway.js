@@ -593,12 +593,15 @@
     // ==========================================
     // KELOLA WAJAH TERDAFTAR + FILTER DROPDOWN KELAS
     // ==========================================
-    window.gtwRenderListWajahModal = function () {
+  window.gtwRenderListWajahModal = function () {
         const contentContainer = document.getElementById('gtw-modal-list-content');
         const infoJumlah = document.getElementById('gtw-filter-jumlah-wajah');
         const inputCari = document.getElementById('gtw-filter-cari-wajah');
+        const selectKelas = document.getElementById('gtw-filter-kelas-wajah');
         if (!contentContainer) return;
 
+        const kelasDipilih = (selectKelas ? selectKelas.value : '').trim();
+        gtwFilterKelasWajah = kelasDipilih;
         const kataKunci = (inputCari ? inputCari.value : '').trim().toLowerCase();
         const totalSemua = Array.isArray(gtwGlobalDataWajah) ? gtwGlobalDataWajah.length : 0;
 
@@ -608,6 +611,22 @@
             return;
         }
 
+        const hasilFilter = gtwGlobalDataWajah.filter((w) => {
+            const parts = String(w.id || "").split('|');
+            const nisUser = (parts[0] || '').trim().toLowerCase();
+            const namaUser = (parts[1] || '').trim().toLowerCase();
+            const kelasUser = (parts[2] || '').trim();
+
+            const cocokKelas = !kelasDipilih || kelasUser.toLowerCase() === kelasDipilih.toLowerCase();
+            const cocokCari = !kataKunci || namaUser.includes(kataKunci) || nisUser.includes(kataKunci);
+            return cocokKelas && cocokCari;
+        });
+
+        if (infoJumlah) {
+            infoJumlah.textContent = kelasDipilih
+                ? `Kelas ${kelasDipilih}: ${hasilFilter.length} siswa`
+                : `Menampilkan ${hasilFilter.length} dari ${totalSemua} wajah`;
+        }
         const hasilFilter = gtwGlobalDataWajah.filter((w) => {
             const parts = String(w.id || "").split('|');
             const nisUser = (parts[0] || '').trim().toLowerCase();
