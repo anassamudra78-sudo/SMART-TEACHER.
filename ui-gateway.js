@@ -627,22 +627,6 @@
                 ? `Kelas ${kelasDipilih}: ${hasilFilter.length} siswa`
                 : `Menampilkan ${hasilFilter.length} dari ${totalSemua} wajah`;
         }
-        const hasilFilter = gtwGlobalDataWajah.filter((w) => {
-            const parts = String(w.id || "").split('|');
-            const nisUser = (parts[0] || '').trim().toLowerCase();
-            const namaUser = (parts[1] || '').trim().toLowerCase();
-            const kelasUser = (parts[2] || '').trim();
-
-            const cocokKelas = !gtwFilterKelasWajah || kelasUser.toLowerCase() === gtwFilterKelasWajah.toLowerCase();
-            const cocokCari = !kataKunci || namaUser.includes(kataKunci) || nisUser.includes(kataKunci);
-            return cocokKelas && cocokCari;
-        });
-
-        if (infoJumlah) {
-            infoJumlah.textContent = gtwFilterKelasWajah
-                ? `Kelas ${gtwFilterKelasWajah}: ${hasilFilter.length} siswa`
-                : `Menampilkan ${hasilFilter.length} dari ${totalSemua} wajah`;
-        }
 
         if (hasilFilter.length === 0) {
             contentContainer.innerHTML = `<p class="text-center text-slate-400 text-sm py-10">Tidak ada data wajah yang cocok pada filter ini.</p>`;
