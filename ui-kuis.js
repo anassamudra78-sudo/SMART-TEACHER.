@@ -2003,3 +2003,35 @@ function simpanKeLocalStorage() {
         saveDatabase();
     }
 }
+
+function downloadTemplateSoalExcel() {
+    const header = ["Pertanyaan", "Opsi A", "Opsi B", "Opsi C", "Opsi D", "Kunci Jawaban"];
+    const contoh = [
+        ["Contoh pertanyaan pertama...", "Pilihan A", "Pilihan B", "Pilihan C", "Pilihan D", "C"],
+        ["Contoh pertanyaan kedua...", "Pilihan A", "Pilihan B", "Pilihan C", "Pilihan D", "B"]
+    ];
+
+    if (typeof XLSX !== "undefined") {
+        const ws = XLSX.utils.aoa_to_sheet([header, ...contoh]);
+        ws["!cols"] = [
+            { wch: 45 },
+            { wch: 22 },
+            { wch: 22 },
+            { wch: 22 },
+            { wch: 22 },
+            { wch: 15 }
+        ];
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Template_Soal");
+        XLSX.writeFile(wb, "Template_Bank_Soal_SmartTeacher.xlsx");
+    } else {
+        const csv = [header, ...contoh]
+            .map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+            .join("\n");
+        const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "Template_Bank_Soal_SmartTeacher.csv";
+        link.click();
+    }
+}
