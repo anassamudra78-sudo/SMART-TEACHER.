@@ -204,7 +204,17 @@ async function loadDatabase() {
 
 async function saveDatabase(silent = false) {
     localStorage.setItem(AppState.config.storageKey, JSON.stringify(AppState.db));
-    
+
+    // Pastikan URL GAS selalu mengikuti ruang kerja yang sedang aktif
+    try {
+        const listWs = JSON.parse(localStorage.getItem('ST_WORKSPACES') || '[]');
+        const aktifId = localStorage.getItem('ST_ACTIVE_WS_ID');
+        const wsAktif = listWs.find(w => String(w.id) === String(aktifId));
+        if (wsAktif && wsAktif.url) {
+            AppState.config.gasUrl = wsAktif.url.trim();
+        }
+    } catch (e) {}
+
     // Hanya refresh layar jika BUKAN mode senyap
     if (!silent && typeof updateUI === "function") updateUI();
 
@@ -212,23 +222,43 @@ async function saveDatabase(silent = false) {
         try {
             const response = await fetch(AppState.config.gasUrl, {
                 method: "POST",
+                redirect: "follow",
                 headers: { "Content-Type": "text/plain;charset=utf-8" },
                 body: JSON.stringify(AppState.db)
             });
 
-            const result = await response.json();
-            if (result.status !== "success" && !silent) {
-                if(typeof showAlert === "function") showAlert("Gagal Sinkron Cloud", "Ada masalah di kode Google Sheets: " + result.message, "error");
+            const text = await response.text();
+            if (text.trim().startsWith('<')) {
+                throw new Error("Google Apps Script menolak akses (pastikan Deployment berstatus 'Siapa saja / Anyone').");
             }
-        } catch (err) { 
-            if (!silent && typeof showAlert === "function") showAlert("Koneksi Terputus", "Data tersimpan aman di HP, tapi gagal dikirim ke Google Sheets. Pastikan internet lancar.", "error");
+
+            const result = JSON.parse(text);
+            if (result.status !== "success") {
+                if (!silent && typeof showAlert === "function") {
+                    showAlert("Gagal Sinkron Cloud", "Masalah di Google Sheets: " + (result.message || "Error tidak diketahui"), "error");
+                }
+                return false;
+            }
+            return true;
+        } catch (err) {
+            console.error("Detail gagal kirim Cloud:", err);
+            if (!silent && typeof showAlert === "function") {
+                const detail = (err && err.message && err.message !== "Failed to fetch")
+                    ? err.message
+                    : "Gagal terhubung ke URL Apps Script ruang kerja ini (periksa internet atau pastikan Deployment GAS di-set ke 'Siapa saja / Anyone').";
+                showAlert("Gagal Sinkron Cloud", "Data tersimpan aman di perangkat, namun gagal dikirim ke Google Sheets.\n\nDetail: " + detail, "error");
+            }
+            return false;
         }
     }
+    return true;
 }
 
-function forceSaveNotification() {
-    saveDatabase();
-    if(typeof showAlert === "function") showAlert("Berhasil", "Data berhasil disimpan.", "success");
+async function forceSaveNotification() {
+    const suksesCloud = await saveDatabase(false);
+    if (suksesCloud && typeof showAlert === "function") {
+        showAlert("Berhasil", "Data berhasil disimpan dan tersinkron ke Google Sheets.", "success");
+    }
 }
 
 function simpanKeLocalStorage() {
