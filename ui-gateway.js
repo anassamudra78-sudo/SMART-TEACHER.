@@ -218,14 +218,18 @@
         return teks;
     }
 
-    function gtwPanggilNamaSiswa(namaLengkap) {
+   function gtwPanggilNamaSiswa(namaLengkap) {
         if (!('speechSynthesis' in window) || !namaLengkap) return;
-        gtwMuatSuaraIndonesia();
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.resume();
-
         const teksSuara = gtwSiapkanTeksPelafalan(namaLengkap);
         if (!teksSuara) return;
+
+        gtwMuatSuaraIndonesia();
+        try {
+            if (window.speechSynthesis.paused) window.speechSynthesis.resume();
+            if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+                window.speechSynthesis.cancel();
+            }
+        } catch (e) {}
 
         const buatUtterance = (pakaiVoiceKhusus) => {
             const u = new SpeechSynthesisUtterance(teksSuara + ".");
@@ -248,11 +252,13 @@
         window.gtwCurrentUtterance = suaraAI;
 
         setTimeout(() => {
-            window.speechSynthesis.resume();
-            window.speechSynthesis.speak(suaraAI);
+            try {
+                window.speechSynthesis.resume();
+                window.speechSynthesis.speak(suaraAI);
+            } catch (e) {}
         }, 250);
     }
-
+    
     // ==========================================
     // SINKRONISASI LOKAL & ANTREAN CLOUD
     // ==========================================
